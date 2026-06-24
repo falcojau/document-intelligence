@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart Document Intelligence</title>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+    rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+
+<body>
+
+  <header>
+    <div class="badge">AI · MULTI-AGENT · MULTI-PROVIDER</div>
+    <h1>Smart Document<br /><span>Intelligence</span></h1>
+    <p>Upload a contract, invoice, or report. Three AI agents analyze it in parallel — extracting data, evaluating
+      risks, and recommending next steps.</p>
+  </header>
+
+  <!-- Upload -->
+  <div class="upload-zone" id="drop-zone">
+    <input type="file" id="file-input" accept=".pdf,.docx" />
+    <div class="upload-icon">📄</div>
+    <h2>Drop your document here</h2>
+    <p>PDF or DOCX · Contracts, invoices, reports</p>
+    <div id="file-name"></div>
+  </div>
+
+  <button class="btn" id="analyze-btn" disabled>Analyze Document</button>
+
+  <!-- Loader -->
+  <div id="loader">
+    <div class="spinner"></div>
+    <p>Three agents working in parallel…</p>
+  </div>
+
+  <!-- Error -->
+  <div id="error"></div>
+
+  <!-- Results -->
+  <div id="results">
+
+    <div class="meta-bar" id="meta-bar"></div>
+
+    <!-- Orchestrator -->
+    <div class="card orchestrator">
+      <div class="card-header">
+        <div class="card-icon" style="background:#eff6ff; border:1px solid #bfdbfe;">🧭</div>
+        <h3>Orchestrator</h3>
+        <span class="provider">OpenAI · gpt-4o-mini</span>
+      </div>
+      <div class="row">
+        <span class="label">Document type</span>
+        <span class="value" id="o-type"></span>
+      </div>
+      <div class="row">
+        <span class="label">Language</span>
+        <span class="value" id="o-lang"></span>
+      </div>
+      <div class="row">
+        <span class="label">Complexity</span>
+        <span class="value" id="o-complexity"></span>
+      </div>
+      <div class="row">
+        <span class="label">Agents activated</span>
+        <span class="value" id="o-agents"></span>
+      </div>
+      <div class="reasoning" id="o-reasoning"></div>
+    </div>
+
+    <!-- Extractor -->
+    <div class="card extractor">
+      <div class="card-header">
+        <div class="card-icon" style="background:#f0fdf4; border:1px solid #bbf7d0;">🔍</div>
+        <h3>Data Extractor</h3>
+        <span class="provider">Anthropic · claude-haiku</span>
+      </div>
+      <div class="row">
+        <span class="label">Parties</span>
+        <span class="value" id="e-parties"></span>
+      </div>
+      <div class="row">
+        <span class="label">Start date</span>
+        <span class="value" id="e-start"></span>
+      </div>
+      <div class="row">
+        <span class="label">End date</span>
+        <span class="value" id="e-end"></span>
+      </div>
+      <div class="row">
+        <span class="label">Total value</span>
+        <span class="value" id="e-value"></span>
+      </div>
+      <div>
+        <div class="section-label">Key obligations</div>
+        <ul class="item-list" id="e-obligations"></ul>
+      </div>
+    </div>
+
+    <!-- Risk -->
+    <div class="card risk">
+      <div class="card-header">
+        <div class="card-icon" style="background:#fffbeb; border:1px solid #fde68a;">⚠️</div>
+        <h3>Risk Analyzer</h3>
+        <span class="provider">OpenAI · gpt-4o-mini (Ollama in local)</span>
+      </div>
+      <div class="row">
+        <span class="label">Risk level</span>
+        <span class="value" id="r-level"></span>
+      </div>
+      <div class="row" style="align-items:center">
+        <span class="label">Risk score</span>
+        <span class="value" style="width:100%">
+          <span id="r-score-label"></span>
+          <div class="score-bar">
+            <div class="score-fill" id="r-score-bar"></div>
+          </div>
+        </span>
+      </div>
+      <div>
+        <div class="section-label">Risk factors</div>
+        <ul class="item-list" id="r-factors"></ul>
+      </div>
+      <div>
+        <div class="section-label">Missing clauses</div>
+        <ul class="item-list" id="r-clauses"></ul>
+      </div>
+    </div>
+
+    <!-- Action -->
+    <div class="card action">
+      <div class="card-header">
+        <div class="card-icon" style="background:#f0f9ff; border:1px solid #bae6fd;">🎯</div>
+        <h3>Action Evaluator</h3>
+        <span class="provider">OpenAI · gpt-4o-mini</span>
+      </div>
+      <div class="row">
+        <span class="label">Recommendation</span>
+        <span class="value" id="a-action"></span>
+      </div>
+      <div class="row">
+        <span class="label">Estimated review</span>
+        <span class="value" id="a-time"></span>
+      </div>
+      <div>
+        <div class="section-label">Priority items</div>
+        <ul class="item-list" id="a-items"></ul>
+      </div>
+      <div class="reasoning" id="a-summary"></div>
+    </div>
+
+  </div>
+
+  <script>
+    const API = 'http://localhost:8000/api/analyze';
+
+    const dropZone = document.getElementById('drop-zone');
+    const fileInput = document.getElementById('file-input');
+    const fileLabel = document.getElementById('file-name');
+    const btn = document.getElementById('analyze-btn');
+    const loader = document.getElementById('loader');
+    const results = document.getElementById('results');
+    const errorBox = document.getElementById('error');
+
+    let selectedFile = null;
+
+    fileInput.addEventListener('change', () => {
+      selectedFile = fileInput.files[0];
+      if (selectedFile) { fileLabel.textContent = selectedFile.name; btn.disabled = false; }
+    });
+
+    dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag'); });
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag'));
+    dropZone.addEventListener('drop', e => {
+      e.preventDefault();
+      dropZone.classList.remove('drag');
+      selectedFile = e.dataTransfer.files[0];
+      if (selectedFile) { fileLabel.textContent = selectedFile.name; btn.disabled = false; }
+    });
+
+    btn.addEventListener('click', async () => {
+      if (!selectedFile) return;
+      loader.style.display = 'block';
+      results.style.display = 'none';
+      errorBox.style.display = 'none';
+      btn.disabled = true;
+
+      const form = new FormData();
+      form.append('file', selectedFile);
+
+      try {
+        const res = await fetch(API, { method: 'POST', body: form });
+        if (!res.ok) { const e = await res.json(); throw new Error(e.detail || 'Server error'); }
+        render(await res.json());
+        results.style.display = 'block';
+      } catch (err) {
+        errorBox.textContent = err.message;
+        errorBox.style.display = 'block';
+      } finally {
+        loader.style.display = 'none';
+        btn.disabled = false;
+      }
+    });
+
+    function pill(text, cls) {
+      return `<span class="pill pill-${cls}">${text}</span>`;
+    }
+
+    function listItems(id, arr) {
+      document.getElementById(id).innerHTML = arr.map(t => `<li>${t}</li>`).join('');
+    }
+
+    const riskColor = { low: 'green', medium: 'yellow', high: 'red', critical: 'red' };
+    const actionColor = { sign: 'green', review: 'yellow', reject: 'red', negotiate: 'blue' };
+
+    function render(d) {
+      // Meta
+      document.getElementById('meta-bar').innerHTML = `
+      <span>title <b>${d.document.file_name}</b></span>
+      <span>chars <b>${d.document.char_count.toLocaleString()}</b></span>
+      <span>processed in <b>${d.processing_time_seconds.toFixed(2)}s</b></span>
+      <span>id <b>${d.document_id.slice(0, 8)}…</b></span>
+    `;
+
+      // Orchestrator
+      document.getElementById('o-type').innerHTML = pill(d.orchestrator.document_type, 'blue');
+      document.getElementById('o-lang').textContent = d.orchestrator.language;
+      document.getElementById('o-complexity').textContent = `${d.orchestrator.estimated_complexity} / 10`;
+      document.getElementById('o-agents').innerHTML = d.orchestrator.agents_to_activate.map(a => pill(a, 'gray')).join('');
+      document.getElementById('o-reasoning').textContent = d.orchestrator.reasoning;
+
+      // Extractor
+      const ed = d.extracted_data;
+      const container = document.querySelector('.card.extractor');
+
+      // Limpia todo excepto el header
+      container.querySelectorAll('.row, .section-label, .item-list').forEach(el => el.remove());
+
+      Object.entries(ed).forEach(([key, val]) => {
+        if (!val || (Array.isArray(val) && val.length === 0)) return;
+        const label = key.replace(/_/g, ' ');
+        if (Array.isArray(val)) {
+          container.innerHTML += `
+      <div class="section-label">${label}</div>
+      <ul class="item-list">${val.map(v => `<li>${v}</li>`).join('')}</ul>`;
+        } else {
+          container.innerHTML += `
+      <div class="row">
+        <span class="label">${label}</span>
+        <span class="value">${val}</span>
+      </div>`;
+        }
+      });
+
+      // Risk
+      const rl = d.risk_analysis.risk_level;
+      document.getElementById('r-level').innerHTML = pill(rl, riskColor[rl] || 'gray');
+      const score = d.risk_analysis.score;
+      document.getElementById('r-score-label').textContent = `${score} / 10`;
+      const bar = document.getElementById('r-score-bar');
+      bar.style.width = `${score * 10}%`;
+      bar.style.background = score <= 3 ? '#16a34a' : score <= 6 ? '#b45309' : '#dc2626';
+      listItems('r-factors', d.risk_analysis.risk_factors);
+      listItems('r-clauses', d.risk_analysis.missing_clauses);
+
+      // Action
+      const ra = d.action_plan.recommended_action;
+      document.getElementById('a-action').innerHTML = pill(ra, actionColor[ra] || 'gray');
+      document.getElementById('a-time').textContent = `${d.action_plan.estimated_review_time_hours}h estimated`;
+      listItems('a-items', d.action_plan.priority_items);
+      document.getElementById('a-summary').textContent = d.action_plan.summary;
+    }
+  </script>
+  <footer>
+    <p>&copy; 2026 SMART DOCUMENT INTELLIGENCE <br>
+      All rights reserved. By: Jaume Falcó</p>
+  </footer>
+</body>
+
+</html>
